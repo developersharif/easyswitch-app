@@ -17,6 +17,10 @@
   <a href="https://github.com/developersharif/easyswitch-app/discussions">Discussions</a>
 </p>
 
+
+https://github.com/user-attachments/assets/cc33804f-20cb-48f8-9682-35d9b61010ed
+
+
 > **This repository is the public home of EasySwitch** — bug reports,
 > feature requests, discussions and release downloads.
 
