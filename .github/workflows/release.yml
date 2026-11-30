@@ -296,6 +296,45 @@ jobs:
             dist/*.zip
             dist/*-setup.exe
           if-no-files-found: error
+      # The Microsoft Store package (ADR-273): the SAME exe in the MSIX
+      # shell, UNSIGNED (the Store signs after certification). It is a run
+      # artifact only — never a release asset, an unsigned MSIX installs
+      # nowhere. The owner downloads it and uploads it in Partner Center:
+      #   gh run download <run-id> -R developersharif/easyswitch-app -n store-msix
+      # Skipped without the identity secrets; a failure here never blocks
+      # the direct release.
+      - name: Pack the Store MSIX (only if the identity secrets are present)
+        id: msix
+        continue-on-error: true
+        shell: pwsh
+        env:
+          EASYSWITCH_MSIX_NAME: ${{ secrets.EASYSWITCH_MSIX_NAME }}
+          EASYSWITCH_MSIX_PUBLISHER: ${{ secrets.EASYSWITCH_MSIX_PUBLISHER }}
+          EASYSWITCH_MSIX_PUBLISHER_DISPLAY: ${{ secrets.EASYSWITCH_MSIX_PUBLISHER_DISPLAY }}
+          EASYSWITCH_MSIX_DISPLAY_NAME: ${{ secrets.EASYSWITCH_MSIX_DISPLAY_NAME }}
+        run: |
+          if (-not $env:EASYSWITCH_MSIX_NAME -or -not $env:EASYSWITCH_MSIX_PUBLISHER) {
+            Write-Host "::warning::no EASYSWITCH_MSIX_NAME / EASYSWITCH_MSIX_PUBLISHER secret - Store MSIX not built"
+            exit 0
+          }
+          New-Item -ItemType Directory -Force -Path store | Out-Null
+          # Output is kept out of the public log; on a failure its last
+          # line goes into the annotation, which outlives the log wipe.
+          $out = powershell -ExecutionPolicy Bypass -File scripts\make-msix.ps1 -Build ${{ needs.plan.outputs.build }} -OutDir store 2>&1
+          if ($LASTEXITCODE -ne 0) {
+            $last = ($out | Where-Object { "$_".Trim() } | Select-Object -Last 1)
+            Write-Host "::warning::make-msix failed - Store MSIX not built: $last"
+            exit 1
+          }
+          $m = Get-ChildItem store\*.msix | Select-Object -First 1
+          Write-Host "packed $($m.Name) ($($m.Length) bytes) sha256 $((Get-FileHash $m.FullName -Algorithm SHA256).Hash)"
+          "built=1" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v5
+        if: steps.msix.outputs.built == '1'
+        with:
+          name: store-msix
+          path: store/*.msix
+          if-no-files-found: error
 
   linux:
     needs: plan
@@ -403,6 +442,8 @@ jobs:
         with:
           path: release-assets # NOT assets/ — that's the repo's logo dir
           merge-multiple: true
+      - name: Keep the Store MSIX out of the public release (ADR-273)
+        run: rm -f release-assets/*.msix
       - name: Create GitHub release (on THIS public repo)
         env:
           GH_TOKEN: ${{ github.token }}
